@@ -1,0 +1,16 @@
+[
+  {"id": "MAN-MOT-014", "source": "Drive Motor Service Manual, p.14", "machines": ["A", "C"], "keywords": ["motor", "vibration", "winding", "overheat", "temperature", "repair"],
+   "text": "Sustained vibration above 7.1 mm/s RMS together with winding temperature above 95 C indicates bearing or insulation degradation. Replace the motor before further load cycles."},
+  {"id": "LOG-A-2211", "source": "Maintenance log, Machine A, 12 Nov", "machines": ["A"], "keywords": ["vibration", "motor", "temperature", "failure"],
+   "text": "Machine A drive motor vibration rose 38% over 9 days; winding temperature trending 8 C above fleet average. Previous identical signature preceded a motor failure in 2023."},
+  {"id": "MAN-BRG-031", "source": "Bearing Maintenance Guide, p.31", "machines": ["B"], "keywords": ["bearing", "inspect", "lubrication", "noise", "vibration"],
+   "text": "Medium bearing wear can be monitored: inspect and re-lubricate at next planned stop. Replacement is only required if vibration continues to climb after lubrication."},
+  {"id": "LOG-B-1907", "source": "Maintenance log, Machine B, 03 Nov", "machines": ["B"], "keywords": ["bearing", "noise", "inspect"],
+   "text": "Machine B bearing noise reported by operator; lubrication done. Reading stable for 5 days after service."},
+  {"id": "MAN-MOT-022", "source": "Drive Motor Service Manual, p.22", "machines": ["A", "C"], "keywords": ["inspect", "insulation", "megger", "inspection", "stock", "spare"],
+   "text": "When no spare motor is available, run an insulation-resistance test and thermal scan every 8 operating hours and plan the swap at the first window with a spare."},
+  {"id": "LOG-C-2040", "source": "Maintenance log, Machine C, 20 Nov", "machines": ["C"], "keywords": ["motor", "vibration", "inspect", "temperature"],
+   "text": "Machine C motor shows moderate vibration increase; within tolerance but trending. Recommend inspection and re-check after 48 h."},
+  {"id": "SOP-ESC-001", "source": "Escalation SOP, p.2", "machines": ["A", "B", "C"], "keywords": ["escalate", "supervisor", "no technician", "manual", "review"],
+   "text": "If a high-risk machine cannot be repaired before predicted failure, notify the maintenance supervisor immediately and consider a controlled shutdown."}
+]
