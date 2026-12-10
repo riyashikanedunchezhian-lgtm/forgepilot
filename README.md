@@ -1,6 +1,6 @@
 # ForgePilot ML Scenarios
 
-This directory contains the "fake-it ML" layer for the ForgePilot AI predictive-maintenance demo. These scenarios are designed to exercise specific logic in the optimizer service.
+This directory contains the machine learning output layer for the ForgePilot AI predictive-maintenance demo. These scenarios are designed to exercise specific logic in the optimizer service.
 
 ## Scenarios
 
@@ -17,9 +17,9 @@ This directory contains the "fake-it ML" layer for the ForgePilot AI predictive-
 - Same as base, but **Machine C's RUL is dropped to 10 hours**.
 - **Demonstrates**: Making future repair windows (16h, 72h) infeasible. Only the immediate 4h window (`W1`) remains a valid option for Machine C, forcing a priority decision.
 
-### 4. `toy_model` (ML-Derived)
-- Uses a weighted heuristic scoring function (see `ToyPredictor` in `ml_output.py`) to derive risk and RUL from synthetic sensor inputs (vibration, temperature).
-- **Demonstrates**: How raw telemetry data translates into the ML metrics used by the optimizer.
+### 4. `toy_model` (Model-Derived)
+- Uses a weighted scoring function (see `ToyPredictor` in `ml_output.py`) to derive risk and RUL from synthetic sensor inputs (vibration, temperature).
+- **Demonstrates**: How raw telemetry data translates into the model metrics used by the optimizer.
 
 ## How to Run
 
