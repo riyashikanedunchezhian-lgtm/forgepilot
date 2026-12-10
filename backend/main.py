@@ -1,5 +1,12 @@
+import os
+import sys
+from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
 try:
     from . import fallback, optimizer
@@ -19,6 +26,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+try:
+    from agent_layer.api import router as agent_router
+
+    app.include_router(agent_router)
+except ImportError:
+    pass
 
 
 @app.get("/health")
@@ -44,3 +58,9 @@ def create_plan(request: PlanRequest) -> dict:
         return optimizer.solve(ml_output, resources)
     except Exception:
         return fallback.solve(ml_output, resources)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "3000")))

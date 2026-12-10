@@ -1,7 +1,12 @@
 import argparse
 import json
 import sys
+from pathlib import Path
 from typing import Dict, Any, List
+
+_BACKEND_DIR = str(Path(__file__).resolve().parent / "backend")
+if _BACKEND_DIR not in sys.path:
+    sys.path.append(_BACKEND_DIR)
 
 try:
     from ml_output import (

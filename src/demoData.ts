@@ -1,0 +1,62 @@
+import { PlanRequest } from "./types";
+
+function cloneScenario(data: PlanRequest): PlanRequest {
+  return JSON.parse(JSON.stringify(data)) as PlanRequest;
+}
+
+export const BASE_SCENARIO: PlanRequest = {
+  ml_output: [
+    { machine_id: "A", risk_score: 0.9, rul_hours: 48, confidence: 0.9 },
+    { machine_id: "B", risk_score: 0.55, rul_hours: 200, confidence: 0.8 },
+    { machine_id: "C", risk_score: 0.7, rul_hours: 96, confidence: 0.75 },
+  ],
+  resources: {
+    machines: {
+      A: { criticality: 9, repair_min: 120, inspect_min: 30, part: "motor" },
+      B: { criticality: 5, repair_min: 90, inspect_min: 30, part: "bearing" },
+      C: { criticality: 7, repair_min: 120, inspect_min: 30, part: "motor" },
+    },
+    parts: { motor: 1, bearing: 2 },
+    technicians: [{ name: "Ramesh", free_windows: ["W1", "W2", "W3"] }],
+    windows: [
+      { id: "W1", label: "Today 18:00", capacity_min: 150, delay_h: 4, downtime_rate: 2 },
+      { id: "W2", label: "Tomorrow 06:00", capacity_min: 60, delay_h: 16, downtime_rate: 1 },
+      { id: "W3", label: "Sunday", capacity_min: 240, delay_h: 72, downtime_rate: 1 },
+    ],
+  },
+};
+
+function variantTechOnlyW3(): PlanRequest {
+  const data = cloneScenario(BASE_SCENARIO);
+  data.resources.technicians = [{ name: "Ramesh", free_windows: ["W3"] }];
+  return data;
+}
+
+function variantNoTechnicians(): PlanRequest {
+  const data = cloneScenario(BASE_SCENARIO);
+  data.resources.technicians = [];
+  return data;
+}
+
+function variantNoMotorStock(): PlanRequest {
+  const data = cloneScenario(BASE_SCENARIO);
+  data.resources.parts.motor = 0;
+  return data;
+}
+
+function variantLowConfidence(): PlanRequest {
+  const data = cloneScenario(BASE_SCENARIO);
+  data.ml_output = data.ml_output.map((item) =>
+    item.machine_id === "B" ? { ...item, confidence: 0.4 } : item
+  );
+  return data;
+}
+
+export const LOW_CONFIDENCE: PlanRequest = variantLowConfidence();
+
+export const WHATIF_SCENARIOS: Record<string, PlanRequest> = {
+  tech_only_w3: variantTechOnlyW3(),
+  no_technicians: variantNoTechnicians(),
+  no_motor_stock: variantNoMotorStock(),
+  low_confidence: LOW_CONFIDENCE,
+};

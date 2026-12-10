@@ -230,3 +230,18 @@ def test_fallback_when_cpsat_raises(monkeypatch):
     assert data["status"] == "FALLBACK"
     assert len(data["plan"]) == 3
     _assert_technician_and_reasons(data)
+
+
+def test_unified_agent_routes_on_main(monkeypatch):
+    monkeypatch.setenv("FORGEPILOT_OFFLINE", "1")
+    p3 = client.get("/p3/health")
+    assert p3.status_code == 200
+    assert p3.json()["ok"] is True
+
+    parsed = client.post("/parse", json={"text": "2 spare bearings, Ramesh free Sunday"})
+    assert parsed.status_code == 200
+    assert parsed.json()["parsed"]["parts"] == {"bearing": 2}
+
+    pipe = client.post("/pipeline", json={"text": ""})
+    assert pipe.status_code == 200
+    assert "work_order" in pipe.json()

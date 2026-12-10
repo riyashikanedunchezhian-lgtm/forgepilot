@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ForgePilot AI — Maintenance Decision Console</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.8rem;
+      background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+    }
+    .controls {
+      display: grid; grid-template-columns: 220px 1fr auto; gap: 10px;
+      background: var(--panel); padding: 14px; border-radius: 10px;
+      border: 1px solid var(--border); margin-bottom: 18px;
+    }
+    @media (max-width: 720px) { .controls { grid-template-columns: 1fr; } }
+    select, input, button {
+      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0b1220; color: var(--text); font-size: 0.95rem;
+    }
+    button {
+      background: var(--accent); color: #082f49; font-weight: 700; cursor: pointer;
+      border: none;
+    }
+    button:hover { opacity: 0.92; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 0.9rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric { font-size: 1.5rem; font-weight: 700; }
+    .sub { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+    .action-repair { color: var(--green); font-weight: 700; }
+    .action-inspect { color: var(--amber); font-weight: 700; }
+    .action-escalate { color: var(--red); font-weight: 700; }
+    .action-defer { color: var(--muted); font-weight: 700; }
+    pre {
+      white-space: pre-wrap; background: #0b1220; padding: 14px; border-radius: 8px;
+      border: 1px solid var(--border); font-family: inherit; line-height: 1.5; margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>ForgePilot AI</h1>
+        <div class="sub">Feasible, explainable factory maintenance planner</div>
+      </div>
+      <div class="badge" id="statusBadge">Checking API...</div>
+    </header>
+
+    <div class="controls">
+      <select id="scenarioSelect">
+        <option value="base">Base Scenario</option>
+        <option value="tech_only_w3">What-If: Ramesh free Sunday only</option>
+        <option value="no_technicians">What-If: No technicians</option>
+        <option value="no_motor_stock">What-If: Motor stock 0</option>
+        <option value="low_confidence">What-If: Low confidence (Machine B)</option>
+      </select>
+      <input id="noteInput" type="text" placeholder="Optional supervisor note (e.g. No spare motor, Ramesh free Sunday)" />
+      <button id="runBtn">Run Plan</button>
+    </div>
+
+    <div class="grid" id="metricsGrid"></div>
+    <div class="grid" id="planGrid"></div>
+    <div class="card">
+      <h3>Supervisor Work Order</h3>
+      <pre id="workOrder">Loading...</pre>
+    </div>
+  </div>
+
+  <script>
+    let scenarios = {};
+
+    async function init() {
+      const [h, p3, base, whatif] = await Promise.all([
+        fetch("/health").then(r => r.json()),
+        fetch("/p3/health").then(r => r.json()),
+        fetch("/demo").then(r => r.json()),
+        fetch("/demo/whatif").then(r => r.json()),
+      ]);
+      scenarios = { base, ...whatif };
+      document.getElementById("statusBadge").textContent =
+        `API ${h.ok ? "OK" : "ERR"} · Parser/Report: ${p3.llm ? p3.model : "Offline Rules"}`;
+      await runPipeline();
+    }
+
+    async function runPipeline() {
+      const key = document.getElementById("scenarioSelect").value;
+      const text = document.getElementById("noteInput").value.trim();
+      const res = await fetch("/pipeline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, scenario: scenarios[key] }),
+      }).then(r => r.json());
+
+      const pr = res.plan_result;
+      const m = pr.metrics;
+      document.getElementById("metricsGrid").innerHTML = `
+        <div class="card"><h3>Status</h3><div class="metric">${pr.status}</div><div class="sub">Baseline order: ${pr.baseline.join(" → ")}</div></div>
+        <div class="card"><h3>Planned Downtime</h3><div class="metric">${m.plan.downtime_min} min</div><div class="sub">vs ${m.baseline.downtime_min} min feasible baseline</div></div>
+        <div class="card"><h3>Unplanned High Risk</h3><div class="metric">${m.plan.unplanned_high_risk}</div><div class="sub">vs ${m.baseline.unplanned_high_risk} in baseline (${m.baseline.infeasible_recommendations} infeasible)</div></div>
+        <div class="card"><h3>Residual Risk</h3><div class="metric">${m.plan.residual_risk}</div><div class="sub">vs ${m.baseline.residual_risk} in baseline</div></div>
+      `;
+
+      document.getElementById("planGrid").innerHTML = pr.plan.map(p => `
+        <div class="card">
+          <h3>Machine ${p.machine_id}</h3>
+          <div class="metric action-${p.action}">${p.action.toUpperCase()}</div>
+          <div class="sub">Window: ${p.window ?? "—"} · Tech: ${p.technician ?? "—"} · Part: ${p.part ?? "—"}</div>
+          <div class="sub">${p.reason}</div>
+        </div>
+      `).join("");
+
+      document.getElementById("workOrder").textContent = res.work_order;
+    }
+
+    document.getElementById("runBtn").addEventListener("click", runPipeline);
+    document.getElementById("scenarioSelect").addEventListener("change", runPipeline);
+    init();
+  </script>
+</body>
+</html>
