@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "dist/server",
+    "rootDir": "src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": [
+    "src/server.ts",
+    "src/demoData.ts",
+    "src/mlOutput.ts",
+    "src/fallback.ts",
+    "src/optimizer.ts",
+    "src/schemas.ts",
+    "src/agentLayer/**/*"
+  ]
+}

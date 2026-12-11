@@ -1,46 +1,50 @@
+import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import cors from "cors";
-import express, { Request, Response } from "express";
-import { z } from "zod";
-import {
-  applyToResources,
-  llmAvailable,
-  MODEL,
-  parseText,
-  writeWorkOrder,
-} from "./agentLayer";
-import { BASE_SCENARIO, WHATIF_SCENARIOS } from "./demoData";
-import { fallbackSolve } from "./fallback";
-import { solve } from "./optimizer";
-import { PlanRequest, PlanRequestSchema, PlanResponse } from "./types";
+import express, { type NextFunction, type Request, type Response } from "express";
 
-const ParseInSchema = z.object({
-  text: z.string(),
-});
-
-const PipelineInSchema = z.object({
-  text: z.string().default(""),
-  scenario: PlanRequestSchema.nullable().optional(),
-});
+import * as llm from "./agentLayer/llm.js";
+import { type ParseResult, applyToResources, parseText } from "./agentLayer/parser.js";
+import { writeWorkOrder } from "./agentLayer/reporter.js";
+import { BASE_SCENARIO, WHATIF_SCENARIOS } from "./demoData.js";
+import { type PlanResponseData, solveFallback } from "./fallback.js";
+import { ML_SCENARIOS } from "./mlOutput.js";
+import { solveOptimizer } from "./optimizer.js";
+import { ParseInSchema, PipelineInSchema, PlanRequestSchema } from "./schemas.js";
 
 export const app = express();
 
-app.use(cors({ origin: "*" }));
+app.use(cors());
 app.use(express.json());
 
-const publicDir = path.resolve(__dirname, "..", "public");
-app.use(express.static(publicDir));
-
-export function runOptimizer(
-  req: PlanRequest,
-  solverFn: typeof solve = solve
-): PlanResponse {
+function solveWithFallback(
+  mlOutput: typeof BASE_SCENARIO.ml_output,
+  resources: typeof BASE_SCENARIO.resources,
+): PlanResponseData {
   try {
-    return solverFn(req.ml_output, req.resources);
+    return solveOptimizer(mlOutput, resources);
   } catch {
-    return fallbackSolve(req.ml_output, req.resources);
+    return solveFallback(mlOutput, resources);
   }
 }
+
+app.get("/api/info", (_req: Request, res: Response) => {
+  res.json({
+    ok: true,
+    service: "ForgePilot AI Decision & Agent Layer",
+    endpoints: [
+      { method: "GET", path: "/health", description: "Decision layer health check" },
+      { method: "GET", path: "/demo", description: "Base predictive-maintenance scenario" },
+      { method: "GET", path: "/demo/whatif", description: "What-if scenario variants" },
+      { method: "GET", path: "/scenarios", description: "ML scenario payloads (base, low_confidence, tight_rul, toy_model)" },
+      { method: "POST", path: "/plan", description: "Optimize maintenance schedule from ml_output and resources" },
+      { method: "GET", path: "/p3/health", description: "Agent layer & LLM availability check" },
+      { method: "POST", path: "/parse", description: "Parse supervisor maintenance note into resource overrides" },
+      { method: "POST", path: "/pipeline", description: "End-to-end parse -> optimize -> RAG citations -> work order" },
+    ],
+  });
+});
 
 app.get("/health", (_req: Request, res: Response) => {
   res.json({ ok: true });
@@ -54,66 +58,100 @@ app.get("/demo/whatif", (_req: Request, res: Response) => {
   res.json(WHATIF_SCENARIOS);
 });
 
+app.get("/scenarios", (_req: Request, res: Response) => {
+  res.json(ML_SCENARIOS);
+});
+
 app.post("/plan", (req: Request, res: Response) => {
   const parsed = PlanRequestSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(422).json({
-      detail: parsed.error.issues.map((issue) => ({
-        loc: issue.path,
-        msg: issue.message,
-        type: issue.code,
-      })),
-    });
+    res.status(422).json({ detail: parsed.error.issues });
     return;
   }
-
-  const result = runOptimizer(parsed.data);
-  res.json(result);
+  const { ml_output, resources } = parsed.data;
+  res.json(solveWithFallback(ml_output, resources));
 });
 
 app.get("/p3/health", (_req: Request, res: Response) => {
-  res.json({ ok: true, llm: llmAvailable(), model: MODEL });
+  res.json({ ok: true, llm: llm.available(), model: llm.MODEL });
 });
 
 app.post("/parse", async (req: Request, res: Response) => {
-  const body = ParseInSchema.safeParse(req.body);
-  if (!body.success) {
-    res.status(422).json({ detail: body.error.issues });
+  const parsedBody = ParseInSchema.safeParse(req.body);
+  if (!parsedBody.success) {
+    res.status(422).json({ detail: parsedBody.error.issues });
     return;
   }
-  const result = await parseText(body.data.text, BASE_SCENARIO.resources.windows);
+  const result = await parseText(parsedBody.data.text, BASE_SCENARIO.resources.windows);
   res.json(result);
 });
 
 app.post("/pipeline", async (req: Request, res: Response) => {
-  const body = PipelineInSchema.safeParse(req.body);
-  if (!body.success) {
-    res.status(422).json({ detail: body.error.issues });
+  const parsedBody = PipelineInSchema.safeParse(req.body ?? {});
+  if (!parsedBody.success) {
+    res.status(422).json({ detail: parsedBody.error.issues });
     return;
   }
 
-  const base = body.data.scenario ?? BASE_SCENARIO;
+  const base = parsedBody.data.scenario ?? BASE_SCENARIO;
   let resources = base.resources;
-  let parsed: Awaited<ReturnType<typeof parseText>> | null = null;
-
-  if (body.data.text.trim()) {
-    parsed = await parseText(body.data.text, resources.windows);
+  let parsed: ParseResult | null = null;
+  if (parsedBody.data.text.trim()) {
+    parsed = await parseText(parsedBody.data.text, resources.windows);
     resources = applyToResources(resources, parsed.parsed);
   }
 
-  const planResult = runOptimizer({ ml_output: base.ml_output, resources });
-  const report = await writeWorkOrder(planResult, resources.windows);
+  const plan = solveWithFallback(base.ml_output, resources);
+  const report = await writeWorkOrder(plan, resources.windows);
+
   res.json({
     parsed,
     resources_used: resources,
-    plan_result: planResult,
+    plan_result: plan,
     ...report,
   });
 });
 
-if (require.main === module) {
-  const port = Number(process.env.PORT) || 3000;
-  app.listen(port, "0.0.0.0", () => {
-    console.log(`ForgePilot unified server listening on http://0.0.0.0:${port}`);
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof SyntaxError && "body" in err) {
+    res.status(400).json({ detail: "Invalid JSON payload" });
+    return;
+  }
+  res.status(500).json({ detail: "Internal server error" });
+});
+
+async function startServer() {
+  const isProd = process.env.NODE_ENV === "production";
+  if (!isProd) {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const clientDir = path.resolve(process.cwd(), "dist", "client");
+    if (fs.existsSync(clientDir)) {
+      app.use(express.static(clientDir));
+      app.get("/{*splat}", (_req: Request, res: Response) => {
+        res.sendFile(path.join(clientDir, "index.html"));
+      });
+    }
+  }
+
+  const PORT = Number(process.env.PORT) || 3000;
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`ForgePilot server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+const isMainModule =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isMainModule) {
+  startServer().catch((err) => {
+    console.error("Failed to start ForgePilot server:", err);
+    process.exit(1);
   });
 }

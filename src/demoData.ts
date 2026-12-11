@@ -1,10 +1,43 @@
-import { PlanRequest } from "./types";
-
-function cloneScenario(data: PlanRequest): PlanRequest {
-  return JSON.parse(JSON.stringify(data)) as PlanRequest;
+export interface MLOutputItemData {
+  machine_id: string;
+  risk_score: number;
+  rul_hours: number;
+  confidence: number;
 }
 
-export const BASE_SCENARIO: PlanRequest = {
+export interface MachineResourceData {
+  criticality: number;
+  repair_min: number;
+  inspect_min: number;
+  part: string;
+}
+
+export interface TechnicianData {
+  name: string;
+  free_windows: string[];
+}
+
+export interface WindowData {
+  id: string;
+  label: string;
+  capacity_min: number;
+  delay_h: number;
+  downtime_rate: number;
+}
+
+export interface ResourcesData {
+  machines: Record<string, MachineResourceData>;
+  parts: Record<string, number>;
+  technicians: TechnicianData[];
+  windows: WindowData[];
+}
+
+export interface ScenarioData {
+  ml_output: MLOutputItemData[];
+  resources: ResourcesData;
+}
+
+export const BASE_SCENARIO: ScenarioData = {
   ml_output: [
     { machine_id: "A", risk_score: 0.9, rul_hours: 48, confidence: 0.9 },
     { machine_id: "B", risk_score: 0.55, rul_hours: 200, confidence: 0.8 },
@@ -26,35 +59,41 @@ export const BASE_SCENARIO: PlanRequest = {
   },
 };
 
-function variantTechOnlyW3(): PlanRequest {
+function cloneScenario(src: ScenarioData): ScenarioData {
+  return structuredClone(src);
+}
+
+function variantTechOnlyW3(): ScenarioData {
   const data = cloneScenario(BASE_SCENARIO);
   data.resources.technicians = [{ name: "Ramesh", free_windows: ["W3"] }];
   return data;
 }
 
-function variantNoTechnicians(): PlanRequest {
+function variantNoTechnicians(): ScenarioData {
   const data = cloneScenario(BASE_SCENARIO);
   data.resources.technicians = [];
   return data;
 }
 
-function variantNoMotorStock(): PlanRequest {
+function variantNoMotorStock(): ScenarioData {
   const data = cloneScenario(BASE_SCENARIO);
   data.resources.parts.motor = 0;
   return data;
 }
 
-function variantLowConfidence(): PlanRequest {
+function variantLowConfidence(): ScenarioData {
   const data = cloneScenario(BASE_SCENARIO);
-  data.ml_output = data.ml_output.map((item) =>
-    item.machine_id === "B" ? { ...item, confidence: 0.4 } : item
-  );
+  for (const item of data.ml_output) {
+    if (item.machine_id === "B") {
+      item.confidence = 0.4;
+    }
+  }
   return data;
 }
 
-export const LOW_CONFIDENCE: PlanRequest = variantLowConfidence();
+export const LOW_CONFIDENCE: ScenarioData = variantLowConfidence();
 
-export const WHATIF_SCENARIOS: Record<string, PlanRequest> = {
+export const WHATIF_SCENARIOS: Record<string, ScenarioData> = {
   tech_only_w3: variantTechOnlyW3(),
   no_technicians: variantNoTechnicians(),
   no_motor_stock: variantNoMotorStock(),

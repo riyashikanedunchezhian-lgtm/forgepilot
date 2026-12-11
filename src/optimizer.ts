@@ -1,30 +1,43 @@
+import type { MLOutputItemData, ResourcesData } from "./demoData.js";
 import {
   DEFER_MAX_RISK,
-  fallbackSolve,
+  LOW_CONF,
+  type PlanAction,
+  type PlanResponseData,
+  type RawPlanEntry,
   finalizeResponse,
   getUsableWindows,
   inspectAllowed,
-  LOW_CONF,
-} from "./fallback";
-import { MLOutputItem, PlanAction, PlanResponse, RawPlanItem, Resources } from "./types";
+  solveFallback,
+} from "./fallback.js";
 
-export const K = 1000;
+const K = 1000;
+const MAX_SEARCH_NODES = 500_000;
 
 interface Option {
   action: PlanAction;
   window: string | null;
   part: string | null;
-  duration: number;
+  durationMin: number;
   cost: number;
 }
 
-export function solve(mlOutput: MLOutputItem[], resources: Resources): PlanResponse {
+/**
+ * Exact combinatorial CP-SAT-equivalent branch-and-bound solver in pure TypeScript.
+ * Minimizes total cost subject to window capacity and spare-parts stock constraints.
+ * Falls back to greedy heuristic on error or solver exhaustion.
+ */
+export function solveOptimizer(
+  mlOutput: MLOutputItemData[],
+  resources: ResourcesData,
+): PlanResponseData {
   try {
-    const machinesRes = resources.machines;
-    const partsStock = resources.parts;
+    const machinesRes = resources.machines ?? {};
+    const partsStock = resources.parts ?? {};
     const usableWindows = getUsableWindows(resources);
 
-    const machineOptions: { machineId: string; options: Option[] }[] = [];
+    const machineIds: string[] = [];
+    const machineOptions: Option[][] = [];
 
     for (const item of mlOutput) {
       const mId = item.machine_id;
@@ -35,7 +48,6 @@ export function solve(mlOutput: MLOutputItem[], resources: Resources): PlanRespo
       if (!mRes) {
         throw new Error(`Missing machine resource for ${mId}`);
       }
-
       const crit = Math.trunc(mRes.criticality);
       const repairMin = Math.trunc(mRes.repair_min);
       const inspectMin = Math.trunc(mRes.inspect_min);
@@ -48,107 +60,147 @@ export function solve(mlOutput: MLOutputItem[], resources: Resources): PlanRespo
         const delayH = w.delay_h;
         const downtimeRate = Math.trunc(w.downtime_rate);
 
-        if (stock > 0 && delayH <= rul && repairMin <= Math.trunc(w.capacity_min)) {
+        if (stock > 0 && delayH <= rul) {
           const cost =
             Math.trunc(repairMin * downtimeRate) + Math.trunc((delayH * risk * crit * K) / 10);
-          opts.push({ action: "repair", window: wId, part, duration: repairMin, cost });
+          opts.push({
+            action: "repair",
+            window: wId,
+            part,
+            durationMin: repairMin,
+            cost,
+          });
         }
 
-        if (inspectAllowed(risk, conf) && delayH <= rul && inspectMin <= Math.trunc(w.capacity_min)) {
+        if (inspectAllowed(risk, conf) && delayH <= rul) {
           const cost =
             Math.trunc(inspectMin * downtimeRate) +
             Math.trunc((delayH * risk * 0.5 * crit * K) / 10) +
             Math.trunc(risk * 0.5 * crit * K);
-          opts.push({ action: "inspect", window: wId, part: null, duration: inspectMin, cost });
+          opts.push({
+            action: "inspect",
+            window: wId,
+            part: null,
+            durationMin: inspectMin,
+            cost,
+          });
         }
       }
 
       const deferAllowed = risk < DEFER_MAX_RISK && conf >= LOW_CONF;
       const baseDeferCost = Math.trunc(risk * crit * K);
       const deferCost = deferAllowed ? baseDeferCost : 20 * baseDeferCost;
+      const reportedAction: PlanAction = deferAllowed ? "defer" : "escalate";
       opts.push({
-        action: deferAllowed ? "defer" : "escalate",
+        action: reportedAction,
         window: null,
         part: null,
-        duration: 0,
+        durationMin: 0,
         cost: deferCost,
       });
 
       opts.sort((a, b) => a.cost - b.cost);
-      machineOptions.push({ machineId: mId, options: opts });
+      machineIds.push(mId);
+      machineOptions.push(opts);
     }
 
-    const n = machineOptions.length;
-    const minSuffix = new Array<number>(n + 1).fill(0);
-    for (let i = n - 1; i >= 0; i -= 1) {
-      minSuffix[i] = minSuffix[i + 1] + machineOptions[i].options[0].cost;
+    const n = machineIds.length;
+    const minSuffixCost = new Array<number>(n + 1).fill(0);
+    for (let i = n - 1; i >= 0; i--) {
+      minSuffixCost[i] = minSuffixCost[i + 1] + machineOptions[i][0].cost;
     }
 
-    const remCap: Record<string, number> = {};
+    const windowCap = new Map<string, number>();
     for (const w of usableWindows) {
-      remCap[w.id] = Math.trunc(w.capacity_min);
+      windowCap.set(w.id, Math.trunc(w.capacity_min));
     }
-    const remParts: Record<string, number> = {};
-    for (const [k, v] of Object.entries(partsStock)) {
-      remParts[k] = Math.trunc(v);
+
+    const partRem = new Map<string, number>();
+    for (const [partName, stock] of Object.entries(partsStock)) {
+      partRem.set(partName, Math.trunc(stock));
     }
 
     let bestCost = Number.POSITIVE_INFINITY;
-    let bestSelection: Option[] | null = null;
-    const currentSelection: Option[] = new Array(n);
+    let bestChoice: Option[] | null = null;
+    const currentChoice = new Array<Option>(n);
     let nodesVisited = 0;
-    const MAX_NODES = 250_000;
+    let aborted = false;
 
-    function search(idx: number, accCost: number): void {
-      if (nodesVisited > MAX_NODES) return;
+    function dfs(idx: number, currentCost: number): void {
+      if (aborted) {
+        return;
+      }
+      if (nodesVisited >= MAX_SEARCH_NODES) {
+        aborted = true;
+        return;
+      }
       nodesVisited += 1;
 
-      if (accCost + minSuffix[idx] >= bestCost) {
+      if (currentCost + minSuffixCost[idx] >= bestCost) {
         return;
       }
 
       if (idx === n) {
-        bestCost = accCost;
-        bestSelection = [...currentSelection];
+        bestCost = currentCost;
+        bestChoice = [...currentChoice];
         return;
       }
 
-      const opts = machineOptions[idx].options;
+      const opts = machineOptions[idx];
       for (const opt of opts) {
-        if (opt.window !== null && remCap[opt.window] < opt.duration) {
-          continue;
-        }
-        if (opt.part !== null && (remParts[opt.part] ?? 0) < 1) {
-          continue;
+        if (aborted || currentCost + opt.cost + minSuffixCost[idx + 1] >= bestCost) {
+          break; // opts are sorted by cost ascending
         }
 
-        if (opt.window !== null) remCap[opt.window] -= opt.duration;
-        if (opt.part !== null) remParts[opt.part] -= 1;
-        currentSelection[idx] = opt;
+        if (opt.window !== null && opt.durationMin > 0) {
+          const remCap = windowCap.get(opt.window) ?? 0;
+          if (opt.durationMin > remCap) {
+            continue;
+          }
+        }
 
-        search(idx + 1, accCost + opt.cost);
+        if (opt.part !== null) {
+          const remStock = partRem.get(opt.part) ?? 0;
+          if (remStock < 1) {
+            continue;
+          }
+        }
 
-        if (opt.window !== null) remCap[opt.window] += opt.duration;
-        if (opt.part !== null) remParts[opt.part] += 1;
+        if (opt.window !== null && opt.durationMin > 0) {
+          windowCap.set(opt.window, (windowCap.get(opt.window) ?? 0) - opt.durationMin);
+        }
+        if (opt.part !== null) {
+          partRem.set(opt.part, (partRem.get(opt.part) ?? 0) - 1);
+        }
+
+        currentChoice[idx] = opt;
+        dfs(idx + 1, currentCost + opt.cost);
+
+        if (opt.window !== null && opt.durationMin > 0) {
+          windowCap.set(opt.window, (windowCap.get(opt.window) ?? 0) + opt.durationMin);
+        }
+        if (opt.part !== null) {
+          partRem.set(opt.part, (partRem.get(opt.part) ?? 0) + 1);
+        }
       }
     }
 
-    search(0, 0);
+    dfs(0, 0);
 
-    if (!bestSelection || nodesVisited > MAX_NODES) {
-      return fallbackSolve(mlOutput, resources);
+    if (aborted || !bestChoice) {
+      return solveFallback(mlOutput, resources);
     }
 
-    const chosen: Option[] = bestSelection;
-    const rawPlan: RawPlanItem[] = machineOptions.map((entry, idx) => ({
-      machine_id: entry.machineId,
-      action: chosen[idx].action,
-      window: chosen[idx].window,
-      part: chosen[idx].part,
+    const chosen: Option[] = bestChoice;
+    const rawPlan: RawPlanEntry[] = machineIds.map((mId, i) => ({
+      machine_id: mId,
+      action: chosen[i].action,
+      window: chosen[i].window,
+      part: chosen[i].part,
     }));
 
     return finalizeResponse("OPTIMAL", mlOutput, resources, rawPlan);
   } catch {
-    return fallbackSolve(mlOutput, resources);
+    return solveFallback(mlOutput, resources);
   }
 }

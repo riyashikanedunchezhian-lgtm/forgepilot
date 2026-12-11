@@ -1,0 +1,8 @@
+{
+  "name": "ForgePilot AI",
+  "description": "Predictive-maintenance decision optimizer and agent layer API migrated to Node.js and Express.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
