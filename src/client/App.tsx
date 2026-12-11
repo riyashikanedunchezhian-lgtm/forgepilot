@@ -66,6 +66,7 @@ export function App() {
   const [loadingInit, setLoadingInit] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [llmNotice, setLlmNotice] = useState<string | null>(null);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -76,6 +77,9 @@ export function App() {
       ]);
       setCoreHealthy(h.ok);
       setAgentHealth(p3);
+      if (p3.notice) {
+        setLlmNotice(p3.notice);
+      }
       setEndpoints(info.endpoints);
     } catch {
       setCoreHealthy(false);
@@ -89,6 +93,7 @@ export function App() {
       const res = await postPipeline(text, sc);
       setPipelineResult(res);
       setPlanResult(res.plan_result);
+      setLlmNotice(res.llm_notice ?? null);
       if (res.parsed) {
         setParsePreview(res.parsed);
       } else {
@@ -182,6 +187,9 @@ export function App() {
     try {
       const res = await postParse(noteText);
       setParsePreview(res);
+      if (res.llm_notice) {
+        setLlmNotice(res.llm_notice);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to parse supervisor note");
     } finally {
@@ -368,6 +376,19 @@ export function App() {
                 type="button"
                 onClick={() => setError(null)}
                 className="text-xs font-medium text-red-700 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {llmNotice && (
+            <div className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900 flex items-center justify-between gap-4">
+              <span>{llmNotice}</span>
+              <button
+                type="button"
+                onClick={() => setLlmNotice(null)}
+                className="text-xs font-medium text-amber-800 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Dismiss
               </button>

@@ -89,6 +89,7 @@ export interface ParseResult {
     technicians: Technician[];
   };
   source: "llm" | "rules";
+  llm_notice?: string;
 }
 
 export interface PipelineResponse {
@@ -98,12 +99,16 @@ export interface PipelineResponse {
   work_order: string;
   source: "llm" | "template";
   evidence: PlanItemWithCitations[];
+  llm_notice?: string;
 }
 
 export interface AgentHealth {
   ok: boolean;
   llm: boolean;
+  provider?: "gemini" | "groq" | "offline";
   model: string;
+  quota_exhausted?: boolean;
+  notice?: string | null;
 }
 
 export interface EndpointMeta {

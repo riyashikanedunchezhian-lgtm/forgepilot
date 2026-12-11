@@ -73,7 +73,15 @@ app.post("/plan", (req: Request, res: Response) => {
 });
 
 app.get("/p3/health", (_req: Request, res: Response) => {
-  res.json({ ok: true, llm: llm.available(), model: llm.MODEL });
+  const status = llm.getStatus();
+  res.json({
+    ok: true,
+    llm: status.available,
+    provider: status.provider,
+    model: status.model,
+    quota_exhausted: status.quotaExhausted,
+    notice: status.notice,
+  });
 });
 
 app.post("/parse", async (req: Request, res: Response) => {
@@ -83,7 +91,11 @@ app.post("/parse", async (req: Request, res: Response) => {
     return;
   }
   const result = await parseText(parsedBody.data.text, BASE_SCENARIO.resources.windows);
-  res.json(result);
+  const status = llm.getStatus();
+  res.json({
+    ...result,
+    ...(status.notice ? { llm_notice: status.notice } : {}),
+  });
 });
 
 app.post("/pipeline", async (req: Request, res: Response) => {
@@ -103,12 +115,14 @@ app.post("/pipeline", async (req: Request, res: Response) => {
 
   const plan = solveWithFallback(base.ml_output, resources);
   const report = await writeWorkOrder(plan, resources.windows);
+  const status = llm.getStatus();
 
   res.json({
     parsed,
     resources_used: resources,
     plan_result: plan,
     ...report,
+    ...(status.notice ? { llm_notice: status.notice } : {}),
   });
 });
 

@@ -95,12 +95,16 @@ export function ApiInspector({
               ? "Checking..."
               : agentHealth.llm
                 ? `Online · ${agentHealth.model}`
-                : "Offline Rule & Template Mode"}
+                : agentHealth.quota_exhausted
+                  ? "Quota Reached · Offline Fallback"
+                  : "Offline Rule & Template Mode"}
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            {agentHealth?.llm
-              ? "Server-side Gemini API active; parser and reporter use live Gemini calls."
-              : "Offline fallback active; using regex parser and deterministic template reporter."}
+            {agentHealth?.notice
+              ? agentHealth.notice
+              : agentHealth?.llm
+                ? `Server-side ${agentHealth.provider === "groq" ? "Groq" : "Gemini"} API active; parser and reporter use live LLM calls.`
+                : "Offline fallback active; using regex parser and deterministic template reporter."}
           </p>
         </div>
       </div>
